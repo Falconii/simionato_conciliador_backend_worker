@@ -368,6 +368,29 @@ exports.encerrarCabCorrecao = function(id_empresa, id, id_usuario){
 	});
 };
 
+/* REABERTURA: a correção Encerrada (9) volta para Em Andamento (2). O UPDATE é condicional (só de 9), então duas
+   pessoas reabrindo ao mesmo tempo não se atropelam. Quem passa a ser aguardado é o executor (GP), porque o
+   solicitante reabriu para pedir algo; sem executor = 0. A data de encerramento é limpa */
+exports.reabrirCabCorrecao = function(id_empresa, id, id_usuario){
+	/* na mesma transação, a conversa registra a reabertura: mensagem do solicitante (quem reabriu), o que também
+	   mantém coerente o "aguardando resposta" (última mensagem do solicitante = aguarda o executor) */
+	return db.tx(async t => {
+		const cab = await t.oneOrNone(`update cab_correcoes
+				set status = '2', id_aguardando_resposta = coalesce(id_exec, 0), dt_encerramento = null, user_update = $3
+				where id_empresa = $1 and id = $2 and status = '9'
+				returning id `, [id_empresa, id, id_usuario]);
+		if (!cab) {
+			return null;
+		}
+		const det = await t.one(`insert into det_correcoes (id_empresa, id_cab, mensagem, data, id_auditor, status, user_insert, user_update)
+				select $1, $2, 'Correção reaberta por ' || coalesce(u.razao, 'usuário ' || $3::text) || '.', now(), $3, '0', $3, $3
+				  from (select 1) x
+				  left join usuarios u on u.id_empresa = $1 and u.id = $3
+				returning id, id_empresa, id_cab, id_auditor `, [id_empresa, id, id_usuario]);
+		return { ...cab, det };
+	});
+};
+
 /* compatibilidade: com a correção sem ação pendente, a assinatura do documento de origem fica com resposta 'S' e
    obs vazia (o mesmo que o encerramento faz). Não encerra a correção */
 exports.liberarAssinaturaOrigem = async function(id_empresa, id, id_usuario){

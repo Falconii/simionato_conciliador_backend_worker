@@ -73,9 +73,9 @@ router.post("/checkfile_mmm", async function (req, res) {
 
   console.log("Tentativa:", tentativa, "Max Tentativas:", maxTentativas);
 
-  console.log(path.join(__dirname,'..', '..', '..','shared/planilhas', fileName),"Tentativa:",tentativa);
+  console.log(path.join(__dirname,'..', '..', '..','shared/planilhas', path.basename(String(fileName))),"Tentativa:",tentativa);
 
-  const caminhoArquivo = path.join(__dirname, '..', '..', '..','shared/planilhas', fileName);
+  const caminhoArquivo = path.join(__dirname, '..', '..', '..','shared/planilhas', path.basename(String(fileName)));
 
    // Controle de tentativas
 
@@ -129,7 +129,7 @@ router.post("/finalizarelatorio/email", async function (req, res) {
       return response.notFound(res, "Usuário", { usuario: dados.id_usuario });
     }
 
-    const caminhoArquivo = path.join(__dirname, '..', '..', '..','shared/planilhas', dados.filename);
+    const caminhoArquivo = path.join(__dirname, '..', '..', '..','shared/planilhas', path.basename(String(dados.filename)));
 
     try {
       await fs.access(caminhoArquivo);
@@ -178,7 +178,7 @@ router.post("/finalizarelatorio/download", async function (req, res) {
       return response.notFound(res, "Usuário", { usuario: dados.id_usuario });
     }
 
-      const caminhoArquivo = path.join(__dirname, '..', '..', '..','shared/planilhas', dados.filename);
+      const caminhoArquivo = path.join(__dirname, '..', '..', '..','shared/planilhas', path.basename(String(dados.filename)));
     try {
       await fs.access(caminhoArquivo);
 

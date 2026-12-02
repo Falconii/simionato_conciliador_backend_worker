@@ -474,6 +474,7 @@ CREATE TABLE Public.tarefas (
 		data_conclusao varchar(20)  DEFAULT ''  , 
 		parametros text  NOT NULL  , 
 		status char(1)  NOT NULL  DEFAULT '0',
+		mensagem varchar(500)  NOT NULL  DEFAULT '' ,
 		user_insert int4  NOT NULL  , 
 		user_update int4  NOT NULL  , 
 		PRIMARY KEY(id_empresa,name_file) 

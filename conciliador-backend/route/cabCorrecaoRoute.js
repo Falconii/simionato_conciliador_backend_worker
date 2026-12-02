@@ -6,6 +6,7 @@ const cabCorrecaoSrv = require('../../shared/service/cabCorrecaoService');
 const usuarioSrv = require("../../shared/service/usuarioService");
 const tokenSrv = require("../../shared/service/tokenService");
 const response = require("../../shared/util/respostaPadrao.js");
+const funcoes = require("../../shared/email/funcoes.js");
 router.use(autenticarToken);
 /* ROTA PENDÊNCIAS do usuário logado: o usuário vem do token, nunca do cliente.
    { aguardando_resposta: n, abertas: n } */
@@ -329,6 +330,40 @@ router.post("/encerrar",async function(req, res) {
 
 		const cab = await cabCorrecaoSrv.getCabCorrecao(req.id_empresa, id_cab_correcao);
 		return response.success(res, r.mensagem, { cabCorrecao: cab });
+	} catch (err) {
+		if (err.name == "MyExceptionDB") {
+			res.status(409).json(err);
+		} else {
+			res.status(500).json({ erro: "BAK-END", tabela: "Cab-Correcao", message: err.message });
+		}
+	}
+});
+
+/* ROTA REABERTURA: a correção Encerrada (9) volta para Em Andamento (2). Só o solicitante.
+   Corpo: { "id_cab_correcao": 1 } */
+router.post("/reabrir",async function(req, res) {
+	try {
+		const id_cab_correcao = Number(req.body?.id_cab_correcao);
+		if (!Number.isInteger(id_cab_correcao) || id_cab_correcao <= 0) {
+			return response.validationError(res, ["id_cab_correcao"]);
+		}
+
+		const r = await cabCorrecaoSrv.reabrirCabCorrecao(req.id_empresa, id_cab_correcao, req.id_usuario);
+		if (!r.ok) {
+			return response.error(res, r.mensagem, r.codigo, "");
+		}
+
+		const cab = await cabCorrecaoSrv.getCabCorrecao(req.id_empresa, id_cab_correcao);
+		response.success(res, r.mensagem, { cabCorrecao: cab });
+
+		/* avisa o executor por e-mail (a mensagem de reabertura vai como atualização), sem prender a resposta:
+		   erro só vai para o log */
+		if (r.det) {
+			funcoes.PreparaEmailAtualizacaoCorrecao(r.det, 'INCLUSAO')
+				.then((envio) => console.log('E-mail reabertura da correção:', envio.message))
+				.catch((err) => console.error('Erro no e-mail de reabertura da correção:', err));
+		}
+		return;
 	} catch (err) {
 		if (err.name == "MyExceptionDB") {
 			res.status(409).json(err);

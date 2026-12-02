@@ -47,7 +47,7 @@ router.post("/checkfile", async function (req, res) {
   if (tarefa.status === '3') {
        return res.status(200).json({
       status: "failed",
-      message: "Erro Na execução da tarefa"
+      message: tarefa.mensagem ? `Erro na execução da tarefa: ${tarefa.mensagem}` : "Erro Na execução da tarefa"
     });
   } 
 
@@ -64,7 +64,7 @@ router.post("/checkfile", async function (req, res) {
   
    console.log("Procurando Excel:", fileName);
    
-   const caminhoArquivo = path.join(APP_ROOT, "..","shared","planilhas",fileName);
+   const caminhoArquivo = path.join(APP_ROOT, "..","shared","planilhas",path.basename(String(fileName)));
 
     console.log("shared ==> ",caminhoArquivo);
     
@@ -120,7 +120,7 @@ router.post("/finalizarelatorio/email", async function (req, res) {
     }
 
     
-   const caminhoArquivo = path.join(APP_ROOT, "..","shared","planilhas",dados.filename);
+   const caminhoArquivo = path.join(APP_ROOT, "..","shared","planilhas",path.basename(String(dados.filename)));
 
    console.log("shared ==> ",caminhoArquivo);
  
@@ -135,12 +135,8 @@ router.post("/finalizarelatorio/email", async function (req, res) {
         })
         .catch((error) => {
           return response.error(res, "E-Mail", { erro: error.message });
-        })
-        .finally(() => {
-          fs.unlink(caminhoArquivo, (erro) => {
-            if (erro) console.error("Erro ao excluir arquivo:", erro);
-          });
         });
+      /* a planilha não é mais apagada aqui: fica disponível na tela Tarefas até expirar */
 
     } catch (err) {
       return response.notFound(res, "Arquivo", { arquivo: dados.filename });
@@ -173,7 +169,7 @@ router.post("/finalizarelatorio/download", async function (req, res) {
       return response.notFound(res, "Usuário", { usuario: dados.id_usuario });
     }
     
-    const caminhoArquivo = path.join(APP_ROOT, "..","shared","planilhas",dados.filename);
+    const caminhoArquivo = path.join(APP_ROOT, "..","shared","planilhas",path.basename(String(dados.filename)));
 
     console.log("shared ==> ",caminhoArquivo);
 
@@ -182,14 +178,8 @@ router.post("/finalizarelatorio/download", async function (req, res) {
     try {
       await fs.access(caminhoArquivo);
 
+     /* a planilha continua no disco até expirar (limpeza do processamento): a tela Tarefas baixa/reenvia de novo */
      res.sendFile(caminhoArquivo);
-
-     res.on("finish", () => {
-        fs.unlink(caminhoArquivo, (err) => {
-          if (err) console.error("Erro ao excluir arquivo:", err);
-          else console.log("Arquivo excluído:", caminhoArquivo);
-        });
-      });
 
     } catch (err) {
       return response.notFound(res, "Arquivo", { arquivo: dados.filename });

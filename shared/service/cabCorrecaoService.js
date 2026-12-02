@@ -184,3 +184,27 @@ exports.encerrarCabCorrecao = async function(id_empresa, id, id_usuario){
 	motivo = await motivoNaoEncerra(id_empresa, id);
 	return { ok: false, ...(motivo ?? { codigo: 400, mensagem: 'Não Foi Possível Encerrar A Correção!' }) };
 };
+
+/* REABERTURA SERVICE
+   Só o solicitante reabre, e só correção Encerrada (9): ela volta para Em Andamento (2) */
+exports.reabrirCabCorrecao = async function(id_empresa, id, id_usuario){
+	const cab = await cabCorrecaoData.getCabCorrecao(id_empresa, id);
+
+	if (!cab) {
+		return { ok: false, codigo: 404, mensagem: 'Correção Não Encontrada' };
+	}
+	if (cab.id_sol != id_usuario) {
+		return { ok: false, codigo: 403, mensagem: 'Somente O Usuário Solicitante Pode Reabrir' };
+	}
+	if (cab.status != '9') {
+		return { ok: false, codigo: 400, mensagem: 'Só É Possível Reabrir Correção Encerrada!' };
+	}
+
+	const reaberta = await cabCorrecaoData.reabrirCabCorrecao(id_empresa, id, id_usuario);
+	if (reaberta) {
+		return { ok: true, codigo: 200, mensagem: 'Correção Reaberta Com Sucesso!', det: reaberta.det };
+	}
+
+	/* o UPDATE condicional não pegou nada: outra pessoa reabriu entre a checagem e a reabertura */
+	return { ok: false, codigo: 400, mensagem: 'Só É Possível Reabrir Correção Encerrada!' };
+};

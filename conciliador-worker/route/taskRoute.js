@@ -9,6 +9,8 @@ const fs = require("fs");
 const response = require("../../shared/util/respostaPadrao");
 const shared = require("../../shared/util/shared.js");
 const crypto = require("crypto");
+const relatorios = require("../../shared/excel/relatorios");
+const processamentoSrv = require("../../shared/service/processamentoService");
 
 
 /* Enviar Email */
@@ -64,6 +66,11 @@ router.post("/relatoriocontratos", async function (req, res) {
   }
   
 
+    /* so siglas registradas em shared/excel/relatorios.js geram planilha */
+    if (!relatorios.existe(dados.tarefa)) {
+      return res.status(400).json({ erro: "BAK-END", tabela: "Tarefa", message: `Relatório desconhecido: ${dados.tarefa}` });
+    }
+
     const hoje = shared.dataHoraSaoPaulo();
 
     const uuid = crypto.randomUUID();
@@ -114,6 +121,9 @@ router.post("/relatoriocontratos", async function (req, res) {
       message: "Tarefa Cadastrada com Sucesso!",
       tarefa: tarefa
     });
+
+    /* começa o relatório já, sem esperar o próximo ciclo do intervalo */
+    processamentoSrv.solicitarCiclo();
 
     // roda a task sem bloquear a resposta
     /* task.sendEmailTask().catch((err) => {

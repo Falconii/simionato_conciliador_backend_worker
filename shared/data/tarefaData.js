@@ -36,6 +36,7 @@ exports.getTarefa = function(id_empresa,name_file){
 			    tarefa.data_conclusao as data_conclusao , 
 				tarefa.parametros      AS parametros,
 				tarefa.status          AS status,
+				coalesce(to_jsonb(tarefa)->>'mensagem', '') AS mensagem,
 				tarefa.user_insert     AS user_insert,
 				tarefa.user_update     AS user_update
 			FROM tarefas tarefa
@@ -134,7 +135,7 @@ if (params) {
 		return  db.manyOrNone(strSql);
 	}
 }
-/* CRUD - INSERT */
+/* CRUD - INSERT (valores como parametros: o filtro salvo vai em "parametros" e pode ter aspas) */
  exports.insertTarefa = function(tarefa){
 	const strSql = `
 	INSERT INTO tarefas (
@@ -151,24 +152,24 @@ if (params) {
 		user_insert,
 		user_update
 	)
-	VALUES (
-		${tarefa.id_empresa},
-		${tarefa.id_usuario},
-		'${tarefa.id_file}',
-		'${tarefa.folder_id}',
-		'${tarefa.name_file}',
-		'${tarefa.sigla}',
-		'${tarefa.data_solicitacao}', 
-		'${tarefa.data_conclusao}',
-		'${tarefa.parametros}',
-		'${tarefa.status}',
-		${tarefa.user_insert},
-		${tarefa.user_update}
-	)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 	RETURNING *;
 	`;
 
-	return db.oneOrNone(strSql);
+	return db.oneOrNone(strSql, [
+		tarefa.id_empresa,
+		tarefa.id_usuario,
+		tarefa.id_file,
+		tarefa.folder_id,
+		tarefa.name_file,
+		tarefa.sigla,
+		tarefa.data_solicitacao,
+		tarefa.data_conclusao,
+		tarefa.parametros,
+		tarefa.status,
+		tarefa.user_insert,
+		tarefa.user_update,
+	]);
 };
 /* CRUD - UPDATE */
  exports.updateTarefa = function(tarefa){
@@ -194,4 +195,57 @@ if (params) {
  	return  db.oneOrNone(strSql);
 }
 
+/* ---------- consulta de tarefas (relatórios) por usuário: tela "Tarefas" ---------- */
+
+/* condição por igualdade de texto curto (sigla, status); vazio = sem filtro */
+function condicaoTexto(coluna, valor, condicoes, valores) {
+	const v = String(valor ?? '').trim();
+	if (v === '') return;
+	valores.push(v);
+	condicoes.push(`${coluna} = $${valores.length}`);
+}
+
+/* lista as tarefas de UM usuário (id_usuario sempre vem do token), da mais nova para a mais antiga.
+   params: { id_empresa, id_usuario, sigla, status, pagina, tamPagina, contador }.
+   A coluna "mensagem" é lida de forma tolerante: banco sem a migração devolve '' */
+exports.getTarefasDoUsuario = async function(params){
+	const condicoes = ['tarefa.id_empresa = $1', 'tarefa.id_usuario = $2'];
+	const valores = [params.id_empresa, params.id_usuario];
+	condicaoTexto('tarefa.sigla', params.sigla, condicoes, valores);
+	condicaoTexto('tarefa.status', params.status, condicoes, valores);
+	const where = ' where ' + condicoes.join(' and ');
+
+	if (params.contador === 'S') {
+		return db.one(`select count(*)::int as total from tarefas tarefa ${where}`, valores);
+	}
+
+	let paginacao = '';
+	const pagina = Number(params.pagina) || 0;
+	if (pagina > 0) {
+		const tam = Number(params.tamPagina) || 50;
+		valores.push(tam, (pagina - 1) * tam);
+		paginacao = ` limit $${valores.length - 1} offset $${valores.length}`;
+	}
+
+	const sql = (campoMensagem) => `select tarefa.id_empresa, tarefa.id, tarefa.id_usuario, tarefa.name_file, tarefa.sigla,
+			tarefa.data_solicitacao, tarefa.data_conclusao, tarefa.status, ${campoMensagem} as mensagem
+		from tarefas tarefa ${where} order by tarefa.id desc ${paginacao}`;
+	try {
+		return await db.manyOrNone(sql('tarefa.mensagem'), valores);
+	} catch (err) {
+		if (err.code !== '42703') throw err; // banco sem a coluna mensagem
+		return db.manyOrNone(sql(`''`), valores);
+	}
+};
+
+/* uma tarefa do usuário pelo id (null se não existir ou não for dele) */
+exports.getTarefaDoUsuario = function(id_empresa, id_usuario, id){
+	return db.oneOrNone(`select id_empresa, id, id_usuario, name_file, sigla, status from tarefas
+			 where id_empresa = $1 and id_usuario = $2 and id = $3`, [id_empresa, id_usuario, id]);
+};
+
+/* remove a tarefa do usuário (o arquivo da planilha é apagado por quem chama) */
+exports.excluirTarefaDoUsuario = function(id_empresa, id_usuario, id){
+	return db.result(`delete from tarefas where id_empresa = $1 and id_usuario = $2 and id = $3`, [id_empresa, id_usuario, id]);
+};
 

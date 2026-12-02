@@ -31,6 +31,7 @@ app.use(express.json());
 
 app.use("/api/worker", require("./route/taskRoute"));
 app.use("/api/relatorio", require("./route/relatorioRoute"));
+app.use("/api/tarefa", require("./route/tarefaRoute"));
 
 
 app.listen(PORT, () => {
