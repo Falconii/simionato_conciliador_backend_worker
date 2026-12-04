@@ -2,6 +2,7 @@
 // colunas ja existentes NAO sao sobrescritas numa nova geracao.
 module.exports = {
   "sheetName": "Atividades",
+  "faixa": true,
   "freezeHeader": true,
   "autoFilter": true,
   "columns": [

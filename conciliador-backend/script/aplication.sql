@@ -193,6 +193,7 @@ CREATE TABLE Public.sim_historicos (
 		qtd_contratos int4  NOT NULL  , 
 		status_assinatura char(1)  NOT NULL  , 
 		status_arquivos char(1)  NOT NULL  , 
+		segregado char(1)  NOT NULL  DEFAULT 'N' , 
 		user_insert int4  NOT NULL  , 
 		user_update int4  NOT NULL  , 
 		PRIMARY KEY(id_empresa,id) 

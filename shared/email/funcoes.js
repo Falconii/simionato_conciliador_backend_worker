@@ -744,6 +744,7 @@ const SITUACAO_CORRECAO = {
 const TIPO_ACAO_CORRECAO = {
   "1": "Upload De Arquivos",
   "2": "Exclusão De Arquivos",
+  "3": "Segregar Doc. SIM",
 };
 
 const STATUS_ACAO_CORRECAO = {

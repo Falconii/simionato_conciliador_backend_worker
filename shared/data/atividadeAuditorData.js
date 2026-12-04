@@ -9,8 +9,10 @@ const TIPOS = {
 	MENSAGEM: 'Enviou Mensagem',
 	ACAO_UPLOAD_CRIADA: 'Criou Ação De Upload',
 	ACAO_EXCLUSAO_CRIADA: 'Criou Ação De Exclusão',
+	ACAO_SEGREGACAO_CRIADA: 'Criou Ação De Segregação',
 	ACAO_UPLOAD_EXECUTADA: 'Executou Upload',
 	ACAO_EXCLUSAO_EXECUTADA: 'Executou Exclusão',
+	ACAO_SEGREGACAO_EXECUTADA: 'Executou Segregação',
 	ENCERRAMENTO: 'Encerrou Correção',
 	REABERTURA: 'Reabriu Correção',
 };
@@ -44,11 +46,11 @@ const SQL_EVENTOS = `
 		       d.id_auditor, d.data, d.id_cab, left(d.mensagem, 300)
 		  from det_correcoes d where d.id_empresa = $1
 		union all
-		select case a.flag_acao when '1' then 'ACAO_UPLOAD_CRIADA' else 'ACAO_EXCLUSAO_CRIADA' end,
+		select case a.flag_acao when '1' then 'ACAO_UPLOAD_CRIADA' when '3' then 'ACAO_SEGREGACAO_CRIADA' else 'ACAO_EXCLUSAO_CRIADA' end,
 		       a.id_auditor, a.inicio, a.id_cab_correcoes, a.descricao
 		  from acoes_correcoes a where a.id_empresa = $1
 		union all
-		select case a.flag_acao when '1' then 'ACAO_UPLOAD_EXECUTADA' else 'ACAO_EXCLUSAO_EXECUTADA' end,
+		select case a.flag_acao when '1' then 'ACAO_UPLOAD_EXECUTADA' when '3' then 'ACAO_SEGREGACAO_EXECUTADA' else 'ACAO_EXCLUSAO_EXECUTADA' end,
 		       a.user_update, a.final, a.id_cab_correcoes, a.descricao
 		  from acoes_correcoes a where a.id_empresa = $1 and a.status = '2' and a.final is not null
 		union all

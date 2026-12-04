@@ -320,5 +320,6 @@ module.exports = {
       "align": "left",
       "format": null
     }
-  ]
+  ],
+  "faixa": true
 };

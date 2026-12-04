@@ -8,7 +8,7 @@
     node script/gerar_relatorios.js cab_correcao01 --force   -> ignora ajustes manuais
     node script/gerar_relatorios.js cab_correcao01 --empresa 2
 
-  (rode na pasta conciliador-backend; usa o banco local, conexoes_local.json)
+  (rode na pasta conciliador-backend; usa o banco local, conexoes_local.json, ou o DATABASE_URL se definido)
 
   Como funciona (mesma ideia do sistema de controle de despesas):
     1. Chama a MESMA consulta que o relatorio usa (shared/excel/relatorios.js), pagina 1, 200 linhas.
@@ -28,6 +28,12 @@ const BACKEND = path.join(__dirname, "..");
 process.chdir(BACKEND); /* infra/database le ../shared/conexoes_local.json a partir daqui */
 
 const SHARED = path.join(BACKEND, "..", "shared");
+
+/* o gerador só lê (select), mas usa SEMPRE o banco local: o padrão de infra/database.js pode estar apontando para a nuvem.
+   Para usar outro banco, defina DATABASE_URL antes de rodar */
+if (!process.env.DATABASE_URL) {
+  process.env.DATABASE_URL = JSON.parse(fs.readFileSync(path.join(SHARED, "conexoes_local.json"), "utf8")).database_url;
+}
 const T = types.builtins;
 const { RELATORIOS, COLUNAS_PROIBIDAS, consultaDe } = require(path.join(SHARED, "excel", "relatorios"));
 

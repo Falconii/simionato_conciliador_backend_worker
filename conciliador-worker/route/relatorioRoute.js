@@ -10,6 +10,7 @@ const fs = require('fs').promises;
 const path = require('path');
 const funcoes = require("../../shared/email/funcoes");
 const shared = require("../../shared/util/shared.js");
+const relatorios = require("../../shared/excel/relatorios");
 const {axiosWorker,workerURL} = require('../../shared/infra/conexao_http');
 
 
@@ -129,7 +130,7 @@ router.post("/finalizarelatorio/email", async function (req, res) {
     try {
       await fs.access(caminhoArquivo);
 
-      funcoes.preparaEmailRelatorioEvento(usuario, dados.owner, caminhoArquivo)
+      funcoes.preparaEmailRelatorioEvento(usuario, relatorios.tituloEmail(relatorios.siglaDoArquivo(dados.filename)) || dados.owner, caminhoArquivo)
         .then((data) => {
           return response.success(res, "E-Mail", { mensagem: data.message });
         })

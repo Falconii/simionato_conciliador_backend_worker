@@ -1,184 +1,177 @@
+/*
+  GERADOR GENERICO DE EXCEL (streaming)
 
-const db = require("../infra/database");
-const ExcelJS = require('exceljs');
-const funcoes = require("../email/funcoes");
-const fs = require('fs').promises;
-const path = require('path');
+  gerarExcelGenerico(rows, config, caminhoArquivo)
 
+    rows            array (ou iteravel / async iteravel) de objetos { coluna: valor }
+    config          objeto de shared/excel/config/<sigla>.js:
+                    {
+                      sheetName, freezeHeader, autoFilter, faixa, titulo,
+                      columns: [{ header, key, width, align, format, hidden }]
+                    }
+    caminhoArquivo  destino final do .xlsx
 
+  - Escreve em "<arquivo>.tmp" e so renomeia para o nome final quando o arquivo estiver completo:
+    quem consulta o arquivo nunca ve uma planilha pela metade.
+  - Usa o WorkbookWriter (streaming): nao carrega a planilha inteira na memoria.
+  - Colunas com "hidden: true" no config nao saem no Excel.
+  - "faixa: true" no config poe uma faixa com o logo da Simionato e o titulo nas linhas 1-3 (cabecalho na linha 4,
+    as 4 primeiras linhas congeladas) - ver excel/faixaLogo.js. Sem "faixa" o cabecalho fica na linha 1.
+    config.titulo = texto da faixa (o processamento passa o titulo do relatorio).
+  - Datas (DD/MM/AAAA [HH:MM]) e numeros no formato brasileiro viram valores de verdade do Excel quando a coluna tem "format".
+*/
+const ExcelJS = require("exceljs");
+const fs = require("fs");
+const path = require("path");
+const { finished } = require("stream/promises");
+const faixaLogo = require("./faixaLogo");
+
+const LINHAS_POR_LOTE = 500;
+const FORMATO_DATA = /d{1,2}[\/.-]m{1,2}|yy|hh|mm\/|\bdd\b/i;
 
 function numeroParaColunaExcel(n) {
   let coluna = "";
   while (n > 0) {
-    let resto = (n - 1) % 26;
+    const resto = (n - 1) % 26;
     coluna = String.fromCharCode(65 + resto) + coluna;
     n = Math.floor((n - 1) / 26);
   }
   return coluna;
 }
 
+/* Excel nao aceita estes caracteres no nome da aba e limita a 31 caracteres */
+function nomeAba(nome) {
+  return String(nome || "Relatório").replace(/[\\\/?*\[\]:]/g, " ").trim().slice(0, 31) || "Relatório";
+}
+
+/* Date do JS -> Date "UTC" com os mesmos relogio/dia locais (o ExcelJS grava em UTC) */
+function dataParaExcel(d) {
+  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()));
+}
+
+function converterNumero(valor) {
+  if (typeof valor === "number") return valor;
+  if (typeof valor !== "string") return valor;
+  const s = valor.trim();
+  if (s === "") return null;
+  // "1.234,56" (formato BR, tem virgula) -> 1234.56 ; "1234.56" (pg/numeric) -> 1234.56
+  const normal = s.includes(",") ? s.replace(/\./g, "").replace(",", ".") : s;
+  const n = Number(normal);
+  return Number.isNaN(n) ? valor : n; // se nao for numero, mantem o texto original
+}
+
+function converterData(valor) {
+  if (valor instanceof Date) return dataParaExcel(valor);
+  if (typeof valor !== "string") return valor;
+  const s = valor.trim();
+  let m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}):(\d{2})(?::(\d{2}))?)?$/); // DD/MM/YYYY [HH:MM[:SS]]
+  if (m) return new Date(Date.UTC(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)));
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/); // YYYY-MM-DD [HH:MM[:SS]]
+  if (m) return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)));
+  return valor; // formato desconhecido: mantem o texto
+}
+
+function converterValor(valor, col) {
+  if (valor === null || valor === undefined) return null;
+  if (!col.format) return valor instanceof Date ? dataParaExcel(valor) : valor;
+  return FORMATO_DATA.test(col.format) ? converterData(valor) : converterNumero(valor);
+}
 
 async function gerarExcelGenerico(rows, config, caminhoArquivo) {
+  const colunas = (config.columns || []).filter((c) => !c.hidden);
+  if (colunas.length === 0) throw new Error("gerarExcelGenerico: config sem colunas.");
+
   const caminhoTmp = caminhoArquivo + ".tmp";
+  await fs.promises.mkdir(path.dirname(caminhoArquivo), { recursive: true });
 
-  const dir = path.dirname(caminhoTmp);
-  await fs.mkdir(dir, { recursive: true });
-
+  const saida = fs.createWriteStream(caminhoTmp);
   const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
-    filename: caminhoTmp,
+    stream: saida,
     useStyles: true,
-    useSharedStrings: true
+    // false = memoria constante (true guarda todo texto unico na memoria)
+    useSharedStrings: false,
   });
 
-  const worksheet = workbook.addWorksheet(config.sheetName || "Relatório");
+  const faixa = config.faixa === true;
+  const linhaCabecalho = faixa ? faixaLogo.LINHA_CABECALHO : 1;
 
-  worksheet.columns = config.columns.map(col => ({
-    header: col.header,
-    key: col.key,
-    width: col.width || 20
-  }));
-
-  const ultimaColuna = numeroParaColunaExcel(config.columns.length);
-  worksheet.autoFilter = { from: "A1", to: `${ultimaColuna}1` };
-
-  for (const origRow of rows) {
-    const row = { ...origRow };
-
-    for (const col of config.columns) {
-      const valor = row[col.key];
-      if (col.format && valor != null && typeof valor === "string") {
-        row[col.key] = Number(valor.replace(/\./g, "").replace(",", "."));
-      }
-    }
-
-    const rowExcel = worksheet.addRow(row);
-
-    config.columns.forEach((col, idx) => {
-      if (col.format) {
-        rowExcel.getCell(idx + 1).numFmt = col.format;
-      }
+  try {
+    const worksheet = workbook.addWorksheet(nomeAba(config.sheetName), {
+      views: config.freezeHeader === false ? [] : [{ state: "frozen", ySplit: linhaCabecalho }],
     });
 
-    rowExcel.commit();
-  }
+    worksheet.columns = colunas.map((col) => {
+      const style = {};
+      if (col.align) style.alignment = { horizontal: col.align };
+      if (col.format) style.numFmt = col.format;
+      // com a faixa, o cabecalho e escrito a mao na linha 4 (o ExcelJS escreveria "header" na linha 1)
+      const definicao = { key: col.key, width: col.width || 20, style };
+      if (!faixa) definicao.header = col.header ?? col.key;
+      return definicao;
+    });
 
-  worksheet.commit();
-
-  // 🔥 FECHA O STREAM
-  await workbook.commit();
-
-  if (workbook.stream && workbook.stream.writable) {
-    workbook.stream.end();
-  }
-
-  // 🔥 DRENA O EVENT LOOP PARA GARANTIR QUE O STREAM FECHOU
-  await new Promise(resolve => setImmediate(resolve));
-
-  // 🔥 PEQUENO DELAY PARA O SO LIBERAR O HANDLE
-  await new Promise(resolve => setTimeout(resolve, 30));
-
-  await fs.rename(caminhoTmp, caminhoArquivo);
-
-  console.log("Finalizado Arquivo", caminhoArquivo);
-}
-
-
-
-
-/* async function gerarExcelGenerico(rows, config, caminhoArquivo) {
-   const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
-    filename: caminhoArquivo,
-    useStyles: true,
-    useSharedStrings: true
-  });
-  const worksheet = workbook.addWorksheet(config.sheetName || "Relatório");
-
-  console.log("gerarExcelGenerico.....");
-
-  // 1. Monta colunas dinamicamente (sem style aqui)
-  worksheet.columns = config.columns.map(col => ({
-    header: col.header,
-    key: col.key,
-    width: col.width || 20,
-    alignment: { horizontal: col.align || 'left' }
-  }));
-
-  console.log("2. Converte valores e adiciona linhas");
-  //2. Converte valores e adiciona linhas
-  rows.forEach(origRow => {
-    const row = { ...origRow }; // cópia para não mexer no objeto original
-
-    config.columns.forEach(col => {
-      const valor = row[col.key];
-
-      if (col.format && valor != null) {
-        // se vier string, tenta converter para número
-        if (typeof valor === 'string') {
-          row[col.key] = Number(
-            valor
-              .replace(/\./g, '')   // tira separador de milhar
-              .replace(',', '.')    // troca vírgula por ponto
-          );
-        }
-      }
-    }); 
-
-    worksheet.addRow(origRow);
-  });
-
-  //console.log("Colocando a rows");
-  //worksheet.addRows(rows);
-
-  console.log("3. Aplica numFmt nas colunas que têm format");
-  // 3. Aplica numFmt nas colunas que têm format
-  config.columns.forEach((col, index) => {
-    if (col.format) {
-      const excelCol = worksheet.getColumn(index + 1);
-      excelCol.numFmt = col.format;
+    if (faixa) {
+      const agora = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
+      faixaLogo.aplicarFaixa(worksheet, {
+        larguras: colunas.map((c) => c.width || 20),
+        titulo: `${config.titulo || "Relatório"}   |   Gerado em ${agora}`,
+        commit: true,
+      });
     }
-  });
 
-  console.log("4. Estiliza cabeçalho");
-  // 4. Estiliza cabeçalho
-  const headerRow = worksheet.getRow(1);
-  headerRow.eachCell(cell => {
-    cell.font = { bold: true };
-    cell.alignment = { horizontal: 'center' };
-  });
+    if (config.autoFilter !== false) {
+      worksheet.autoFilter = { from: `A${linhaCabecalho}`, to: `${numeroParaColunaExcel(colunas.length)}${linhaCabecalho}` };
+    }
 
-  // 5. Congelar cabeçalho
-  if (config.freezeHeader) {
-    worksheet.views = [{ state: 'frozen', xSplit: 0, ySplit: 1 }];
-  }
- 
-  console.log("6. Filtro automático");
-  // 6. Filtro automático
-  if (config.autoFilter) {
-    worksheet.autoFilter = {
-      from: 'A1',
-      to: `${String.fromCharCode(64 + config.columns.length)}1`
-    };
-  }
+    // cabecalho: negrito, centralizado e com fundo cinza
+    const cabecalho = worksheet.getRow(linhaCabecalho);
+    if (faixa) colunas.forEach((col, i) => (cabecalho.getCell(i + 1).value = col.header ?? col.key));
+    cabecalho.eachCell((cell) => {
+      cell.font = { bold: true };
+      cell.alignment = { horizontal: "center", vertical: "middle" };
+      cell.numFmt = "General";
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE7E6E6" } };
+    });
+    cabecalho.commit();
 
-  console.log("Gravando Planilha");
-  await workbook.xlsx.writeFile(caminhoArquivo);
-   console.log("Terminou Planilha");
-}
- */
+    let n = 0;
+    for await (const origem of rows) {
+      const linha = {};
+      for (const col of colunas) linha[col.key] = converterValor(origem[col.key], col);
+      worksheet.addRow(linha).commit();
 
-async function exceltoemailordownload(res, usuario, owner, config, rows, tipo,file_name) {
-  try {
+      // roda no worker junto de outras tarefas: a cada lote cede a vez ao event loop
+      if (++n % LINHAS_POR_LOTE === 0) await new Promise((r) => setImmediate(r));
+    }
 
-    const caminhoArquivo = path.join(__dirname, '..',  'planilhas', file_name);
-
-    res.status(200).json({ message: "Arquivo Sendo Processado. Aguarde !" , file_name : file_name});
-
-    await gerarExcelGenerico(rows, config , caminhoArquivo);
+    worksheet.commit();
+    await workbook.commit();
+    await finished(saida); // espera o arquivo fechar de verdade antes do rename
+    if (faixa) {
+      // o streaming nao aceita imagem: acrescenta o logo ao arquivo pronto. Se falhar, o relatorio sai sem o logo.
+      await faixaLogo.injetarLogoNoArquivo(caminhoTmp).catch((e) => console.error("Logo nao inserido no relatorio:", e.message));
+    }
+    await fs.promises.rename(caminhoTmp, caminhoArquivo);
   } catch (err) {
-       console.log("Erro exceltoemailordownload:",err);
+    saida.destroy();
+    await fs.promises.rm(caminhoTmp, { force: true }).catch(() => {});
+    throw err;
   }
-};
 
+  return caminhoArquivo;
+}
 
+/* usado pela rota de contratos: responde na hora e gera a planilha em seguida */
+async function exceltoemailordownload(res, usuario, owner, config, rows, tipo, file_name) {
+  try {
+    const caminhoArquivo = path.join(__dirname, "..", "planilhas", file_name);
 
-module.exports = { gerarExcelGenerico , exceltoemailordownload};
+    res.status(200).json({ message: "Arquivo Sendo Processado. Aguarde !", file_name: file_name });
+
+    await gerarExcelGenerico(rows, config, caminhoArquivo);
+  } catch (err) {
+    console.log("Erro exceltoemailordownload:", err);
+  }
+}
+
+module.exports = { gerarExcelGenerico, exceltoemailordownload };

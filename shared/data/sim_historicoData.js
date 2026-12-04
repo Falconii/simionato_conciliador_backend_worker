@@ -125,6 +125,8 @@ exports.getSim_Historico = function(id_empresa,id){
             ,  coalesce(cab.status_assinatura_gp,'') as corr_status_assinatura_gp
 			,  (select count(*) from acoes_correcoes aco where aco.id_empresa = cab.id_empresa and aco.id_cab_correcoes = cab.id and aco.flag_acao = '1' and aco.status = '1')::int4 as acoes_upload_pendentes
 			,  (select count(*) from acoes_correcoes aco where aco.id_empresa = cab.id_empresa and aco.id_cab_correcoes = cab.id and aco.flag_acao = '2' and aco.status = '1')::int4 as acoes_exclusao_pendentes
+			,  (select count(*) from acoes_correcoes aco where aco.id_empresa = cab.id_empresa and aco.id_cab_correcoes = cab.id and aco.flag_acao = '3' and aco.status = '1')::int4 as acoes_segregacao_pendentes
+			,  sim.segregado as segregado
  			FROM sim_historicos sim
 			left join cab_correcoes cab on cab.id_empresa = sim.id_empresa and cab.origem = 'SIM' and cab.id_origem = sim.id
 			left join assinaturas ass on ass.id_empresa = sim.id_empresa and ass.id_sim = sim.id
@@ -156,6 +158,8 @@ function normalizaParametrosSimHistorico(p){
 	n.acordo = texto(p.acordo);
 	n.flag_acao = texto(p.flag_acao);
 	n.assinatura_correcao = texto(p.assinatura_correcao);
+	/* segregado: 'S' ou 'N' filtra; vazio = sem filtro */
+	n.segregado = ['S','N'].includes(texto(p.segregado).toUpperCase()) ? texto(p.segregado).toUpperCase() : '';
 	n.orderby = texto(p.orderby);
 	n.contador = texto(p.contador);
 	/* sem valor, "sem filtro" (antes o texto vazio filtrava e escondia SIM sem assinatura) */
@@ -311,6 +315,12 @@ if (params) {
 					where += `exists (select 1 from acoes_correcoes aco where aco.id_empresa = cab.id_empresa and aco.id_cab_correcoes = cab.id and aco.status = '1'${filtroTipo}) `;
 				}
 
+				/* SIM segregado ('S') ou normal ('N'); vazio = todos */
+				if (params.segregado !== '') {
+					if (where != "") where += " and ";
+					where += `sim.segregado = '${params.segregado}' `;
+				}
+
 				/* 2020-T1 */
 				if (params.trimestre && params.trimetro !== ''){
                    if (where != "") where += " and ";
@@ -397,6 +407,8 @@ if (params) {
             ,  coalesce(cab.status_assinatura_gp,'') as corr_status_assinatura_gp
 			,  (select count(*) from acoes_correcoes aco where aco.id_empresa = cab.id_empresa and aco.id_cab_correcoes = cab.id and aco.flag_acao = '1' and aco.status = '1')::int4 as acoes_upload_pendentes
 			,  (select count(*) from acoes_correcoes aco where aco.id_empresa = cab.id_empresa and aco.id_cab_correcoes = cab.id and aco.flag_acao = '2' and aco.status = '1')::int4 as acoes_exclusao_pendentes
+			,  (select count(*) from acoes_correcoes aco where aco.id_empresa = cab.id_empresa and aco.id_cab_correcoes = cab.id and aco.flag_acao = '3' and aco.status = '1')::int4 as acoes_segregacao_pendentes
+			,  sim.segregado as segregado
 			FROM sim_historicos sim
 			left join cab_correcoes cab on cab.id_empresa = sim.id_empresa and cab.origem = 'SIM' and cab.id_origem = sim.id   
             left join assinaturas ass on ass.id_empresa = sim.id_empresa and ass.id_sim = sim.id
@@ -629,4 +641,11 @@ if (params) {
  	return  db.oneOrNone(strSql);
 }
 
-
+/* marca/desmarca o SIM como segregado ('S' ou 'N'). Devolve o SIM (id, segregado) ou null se não existir */
+exports.setSegregado = function(id_empresa, id, segregado, id_usuario){
+	if (segregado !== 'S' && segregado !== 'N') {
+		throw new Error("segregado deve ser 'S' ou 'N'");
+	}
+	return db.oneOrNone(`update sim_historicos set segregado = $3, user_update = $4
+			 where id_empresa = $1 and id = $2 returning id, segregado`, [id_empresa, id, segregado, id_usuario]);
+};

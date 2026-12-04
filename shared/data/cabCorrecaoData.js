@@ -30,7 +30,8 @@ const camposSelect = `
 			,  coalesce(sim.nomcli,'') as sim_nomcli
 			,  sim.possuipagtoliberado as sim_possuipagtoliberado
 			,  (select count(*) from acoes_correcoes aco where aco.id_empresa = cab_correcao.id_empresa and aco.id_cab_correcoes = cab_correcao.id and aco.flag_acao = '1' and aco.status = '1')::int4 as acoes_upload_pendentes
-			,  (select count(*) from acoes_correcoes aco where aco.id_empresa = cab_correcao.id_empresa and aco.id_cab_correcoes = cab_correcao.id and aco.flag_acao = '2' and aco.status = '1')::int4 as acoes_exclusao_pendentes `;
+			,  (select count(*) from acoes_correcoes aco where aco.id_empresa = cab_correcao.id_empresa and aco.id_cab_correcoes = cab_correcao.id and aco.flag_acao = '2' and aco.status = '1')::int4 as acoes_exclusao_pendentes
+			,  (select count(*) from acoes_correcoes aco where aco.id_empresa = cab_correcao.id_empresa and aco.id_cab_correcoes = cab_correcao.id and aco.flag_acao = '3' and aco.status = '1')::int4 as acoes_segregacao_pendentes `;
 
 /* FROM + JOIN compartilhado pelas consultas */
 const fromCab = ` from cab_correcoes cab_correcao

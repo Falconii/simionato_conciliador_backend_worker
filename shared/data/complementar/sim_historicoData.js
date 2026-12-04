@@ -76,6 +76,10 @@ exports.sim_historicos_Arquivos = function(params) {
             console.log("Erro Paramentro:",erro);
         }        
     
+        /* SIM segregado (ação Segregar Doc. SIM das correções) não entra no processamento de upload */
+        if (where != "") where += " and ";
+        where += `sim.segregado = 'N' `;
+
         if (where != "") where = " where " + where;
         if (params.pagina != 0) {
             paginacao = `limit ${params.tamPagina} offset((${params.pagina} -1) * ${params.tamPagina})`;
@@ -282,6 +286,10 @@ exports.getSim_Assi_Sintetico = function(params) {
         }
         if (where != "") where += " and ";
         where += `sim.status_arquivos = '1' `;
+
+        /* SIM segregado (ação Segregar Doc. SIM das correções) não entra na verificação de assinatura */
+        if (where != "") where += " and ";
+        where += `sim.segregado = 'N' `;
 
         if (where != "") where = " where " + where;
 

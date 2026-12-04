@@ -4,6 +4,8 @@ const express = require('express');
 const router = express.Router(); 
 const { autenticarToken} = require('../../shared/middleware/autenticartoken');
 const sim_historicoSrv = require('../../shared/service/sim_historicoService');
+const sim_historicoData = require('../../shared/data/sim_historicoData');
+const atividadeAuditorData = require('../../shared/data/atividadeAuditorData');
 router.use(autenticarToken); 
 /* ROTA GETONE sim_historico */
 router.get("/:id_empresa/:id",async function(req, res) {
@@ -183,6 +185,35 @@ catch (err)
 		{
 			res.status(500).json({ erro: 'BAK-END', tabela: 'Sim_Historico', message: err.message });
 		}
+	}
+})
+
+/* ROTA CANCELAR SEGREGAÇÃO (desfazer_segregacao): o SIM segregado ('S', ação Segregar Doc. SIM das correções) volta a ser normal ('N') e
+   volta para os processamentos. Só usuário fora do grupo CLIENTE (código 1). Corpo: { "id": 1 } */
+router.post("/desfazer_segregacao",async function(req, res) {
+try
+	{
+		const id = Number(req.body?.id);
+		if (!Number.isInteger(id) || id <= 0) {
+			return res.status(400).json({ message: 'Informe O Id Do SIM.' });
+		}
+		const grupo = await atividadeAuditorData.getGrupoUsuario(req.id_empresa, req.id_usuario);
+		if (grupo === 1) {
+			return res.status(403).json({ message: 'Usuário Do Grupo CLIENTE Não Pode Cancelar A Segregação.' });
+		}
+		const atual = await sim_historicoSrv.getSim_Historico(req.id_empresa, id);
+		if (!atual) {
+			return res.status(404).json({ message: 'SIM Não Encontrado.' });
+		}
+		if (String(atual.segregado) !== 'S') {
+			return res.status(400).json({ message: 'Este SIM Não Está Segregado.' });
+		}
+		const r = await sim_historicoData.setSegregado(req.id_empresa, id, 'N', req.id_usuario);
+		res.status(200).json({ message: 'Segregação Cancelada Com Sucesso!', id: r.id, segregado: r.segregado });
+	}
+catch (err)
+	{
+		res.status(500).json({ erro: 'BAK-END', tabela: 'Sim_Historico', message: err.message });
 	}
 })
 

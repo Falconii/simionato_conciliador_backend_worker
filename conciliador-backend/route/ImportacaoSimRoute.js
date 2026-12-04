@@ -97,6 +97,19 @@ router.post(
       /* id_acao (opcional): ação de Upload De Arquivos pendente da correção deste SIM. Só o executor da ação
          pode fazer o upload; ao final do envio a ação é concluída */
       const id_acao = Number(req.body.id_acao) || 0;
+      /* sem ação de correção (upload livre): só o grupo TI */
+      if (id_acao === 0) {
+        const ehTI = await db.oneOrNone(
+          `select 1 from usuarios u inner join gruposusuarios g on g.id_empresa = u.id_empresa and g.codigo = u.grupo
+            where u.id_empresa = $1 and u.id = $2 and upper(trim(g.descricao)) = 'TI'`,
+          [id_empresa, id_usuario],
+        );
+        if (!ehTI) {
+          return res.status(403).json({
+            message: "Upload Sem Ação De Correção Só Para O Grupo TI.",
+          });
+        }
+      }
       if (id_acao > 0) {
         const acao = await acaoCorrecaoSrv.getAcaoCorrecao(id_empresa, id_acao);
         if (
@@ -122,6 +135,8 @@ router.post(
       let idCabVerificacao = 0; // correção que passou para Aguardando Verificação: o solicitante é avisado por e-mail
 
       let g_doc = "";
+      let messageGoogle = ""; // (antes era global implícita e vazava entre requisições)
+      let arquivosEnviados = 0; // quantos arquivos realmente foram ao Drive
 
       for (const file of files) {
         try {
@@ -196,6 +211,7 @@ router.post(
             g_doc.id_file = resposta.data.id;
             g_doc.status_upload = "1";
             g_doc = await doc_gdriveSrv.updateDoc_Gdrive(g_doc);
+            arquivosEnviados++;
             if (id_acao > 0 && !acaoExecutada) {
               const concluida = await acaoCorrecaoSrv.executarAcaoCorrecao(
                 id_empresa, id_acao, g_doc.id, id_usuario,
@@ -217,7 +233,7 @@ router.post(
           g_doc = await doc_gdriveSrv.updateDoc_Gdrive(g_doc);
         }
       }
-      res.status(200).json({ message: "Fim Do Processamento!", messageGoogle:messageGoogle, acao_executada: acaoExecutada, acoes_pendentes: acoesPendentes, status_cab: statusCab });
+      res.status(200).json({ message: "Fim Do Processamento!", messageGoogle:messageGoogle, arquivos_enviados: arquivosEnviados, acao_executada: acaoExecutada, acoes_pendentes: acoesPendentes, status_cab: statusCab });
 
       // sem prender a resposta: erro no envio só vai para o log
       if (idCabVerificacao > 0) {

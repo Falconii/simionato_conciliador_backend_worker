@@ -205,7 +205,7 @@ async function iniciar() {
         grupos.get(chave).push(l);
     }
     const ids = [...grupos.keys()].filter((k) => k.startsWith("id:")).map((k) => Number(k.slice(3)));
-    const sims = await db.manyOrNone("select id, codemp, numpro, descrpasso, modoas from sim_historicos where id_empresa = $1 and id = any($2)", [opts.empresa, ids]);
+    const sims = await db.manyOrNone("select id, codemp, numpro, descrpasso, modoas, segregado from sim_historicos where id_empresa = $1 and id = any($2)", [opts.empresa, ids]);
     const simPorId = new Map(sims.map((s) => [s.id, s]));
 
     const lista = [];
@@ -215,6 +215,8 @@ async function iniciar() {
         if (!s) { ignoradas.push(`${chave}: SIM não existe neste banco`); continue; }
         // filtro padrão do SIM
         if (s.descrpasso !== "Aprovada" || s.modoas !== "Ação Pontual") { ignoradas.push(`SIM ${s.id}: fora do filtro (passo "${s.descrpasso}", modo "${s.modoas}")`); continue; }
+        // SIM segregado (ação Segregar Doc. SIM das correções) não entra no processamento
+        if (s.segregado === "S") { ignoradas.push(`SIM ${s.id}: segregado (fora do processamento)`); continue; }
         // planilha com cod_emp/proposta em branco: vale o id do nome do arquivo (confere em todos os demais)
         const diverge = ls.find((l) => l.cod_emp && l.proposta && (String(s.codemp) !== l.cod_emp || String(s.numpro) !== l.proposta));
         if (diverge) { ignoradas.push(`SIM ${s.id}: planilha diz ${diverge.cod_emp}/${diverge.proposta}, banco tem ${s.codemp}/${s.numpro}`); continue; }

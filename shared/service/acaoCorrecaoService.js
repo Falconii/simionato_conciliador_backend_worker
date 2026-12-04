@@ -1,6 +1,7 @@
 /* SERVICE acao_correcao */
 const acaoCorrecaoData = require('../../shared/data/acaoCorrecaoData');
 const cabCorrecaoData = require('../../shared/data/cabCorrecaoData');
+const simHistoricoData = require('../../shared/data/sim_historicoData');
 const validacao = require('../../shared/util/validacao');
 const parametros = require('../../shared/util/acaoCorrecaoParametros');
 const erroDB = require('../../shared/util/userfunctiondb');
@@ -83,6 +84,14 @@ async function aposConclusaoAcao(acao, id_usuario) {
 exports.executarAcaoCorrecao = async function(id_empresa, id, id_docs_gdrives, id_usuario){
 try
 {
+	/* Segregar Doc. SIM ('3'): executar a ação marca o SIM da correção como segregado ('S'), que sai dos processamentos */
+	const pendente = await acaoCorrecaoData.getAcaoCorrecao(id_empresa, id);
+	if (pendente && String(pendente.status) === '1' && String(pendente.flag_acao) === '3') {
+		if (String(pendente.cab_origem ?? '').trim().toUpperCase() !== 'SIM' || !Number(pendente.cab_id_origem)) {
+			throw new Error('Segregar Doc. SIM só vale para correção de um SIM.');
+		}
+		await simHistoricoData.setSegregado(id_empresa, Number(pendente.cab_id_origem), 'S', id_usuario);
+	}
 	const executada = await acaoCorrecaoData.executarAcaoCorrecao(id_empresa, id, id_docs_gdrives, id_usuario);
 	if (!executada) return null;
 	const { pendentes, verificacao } = await aposConclusaoAcao(executada, id_usuario);

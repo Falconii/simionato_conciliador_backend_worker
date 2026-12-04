@@ -112,7 +112,7 @@ router.post("/email", async (req, res) => {
       return res.status(400).json({ message: "Usuário sem e-mail cadastrado." });
     }
 
-    const envio = await funcoes.preparaEmailRelatorioEvento(usuario, tituloDe(tarefa.sigla), caminhoArquivo(tarefa.name_file));
+    const envio = await funcoes.preparaEmailRelatorioEvento(usuario, relatorios.tituloEmail(tarefa.sigla) || tituloDe(tarefa.sigla), caminhoArquivo(tarefa.name_file));
     res.status(200).json({ message: envio.message, email: usuario.email });
   } catch (err) {
     erro(res, err);

@@ -41,6 +41,22 @@ const SITUACAO_CORRECAO = {
   "9": "Encerrada",
 };
 
+const SITUACAO_ARQUIVOS = {
+  "0": "Nenhum Arquivo",
+  "1": "Arquivos OK",
+  "2": "Erro No Upload",
+  "3": "Ignorado (Não é PDF/Imagem)",
+  "4": "Arquivo Não Encontrado",
+};
+const ASSINADO = { S: "SIM", N: "NÃO" };
+
+/* troca os códigos de situação do arquivo e da assinatura pelo texto das telas */
+const textoSituacoes = (r) => ({
+  ...r,
+  status_arquivos: SITUACAO_ARQUIVOS[String(r.status_arquivos).trim()] ?? r.status_arquivos,
+  status_assinatura: ASSINADO[String(r.status_assinatura).trim()] ?? r.status_assinatura,
+});
+
 /* DD/MM/AAAA HH:MM:SS -> DD/MM/AA HH:MM (igual à grid da tela) */
 function dataHoraCurta(valor) {
   const m = /^(\d{2})\/(\d{2})\/\d{2}(\d{2}) (\d{2}):(\d{2})/.exec(valor ?? "");
@@ -83,6 +99,7 @@ const RELATORIOS = {
 
   paf_cab01: {
     titulo: "PAFs",
+    tituloEmail: "PAFs",
     servico: "service/paf_cabService",
     funcao: "getPafs_Cab",
     parametros: (p) => ({
@@ -101,6 +118,7 @@ const RELATORIOS = {
 
   cab_correcao01: {
     titulo: "Correções",
+    tituloEmail: "Correções",
     servico: "service/cabCorrecaoService",
     funcao: "getCabCorrecoes",
     parametros: (p) => ({
@@ -128,8 +146,98 @@ const RELATORIOS = {
     }),
   },
 
+  /* Documentos SIM: o filtro chega já convertido pela tela (mesmos campos da consulta); o que faltar vira "sem filtro"
+     (a própria consulta normaliza status_assinatura/obs_assinatura vazios) */
+  sim01: {
+    titulo: "Documentos SIM",
+    tituloEmail: "Documentos SIM",
+    servico: "service/sim_historicoService",
+    funcao: "getSim_Historicos",
+    parametros: (p) => ({
+      id: num(p.id),
+      codemp: num(p.codemp),
+      numpro: num(p.numpro),
+      id_contrato: num(p.id_contrato),
+      id_aguardando_resposta: num(p.id_aguardando_resposta),
+      cond_pagto: p.cond_pagto === undefined || p.cond_pagto === null || p.cond_pagto === "" ? -1 : Number(p.cond_pagto),
+      ...pick(p, [
+        "cod_cli_sim", "datini", "acordo", "status_arquivos", "status_assinatura", "obs_assinatura", "modoas",
+        "descrpasso", "flag_acao", "assinatura_correcao", "segregado", "orderby",
+      ]),
+      id_empresa: p.id_empresa,
+      pagina: p.pagina,
+      tamPagina: p.tamPagina,
+      contador: "N",
+      sharp: p.sharp,
+    }),
+    linha: (r) => {
+      const faltaCliente = r.corr_status_assinatura_cliente === "N";
+      const faltaGp = r.corr_status_assinatura_gp === "N";
+      const acoes = [];
+      if (r.acoes_upload_pendentes > 0) acoes.push(`Upload (${r.acoes_upload_pendentes})`);
+      if (r.acoes_exclusao_pendentes > 0) acoes.push(`Exclusão (${r.acoes_exclusao_pendentes})`);
+      if (r.acoes_segregacao_pendentes > 0) acoes.push(`Segregação (${r.acoes_segregacao_pendentes})`);
+      return {
+        ...r,
+        status_arquivos: SITUACAO_ARQUIVOS[String(r.status_arquivos).trim()] ?? r.status_arquivos,
+        segregado: r.segregado === "S" ? "SIM" : "NÃO",
+        cond_pagto: r.possuipagtoliberado === null || r.possuipagtoliberado === undefined ? "" : Number(r.possuipagtoliberado) > 0 ? "Outros" : "Abatimento",
+        /* mesma leitura da tela: sem correção não há pendência de assinatura */
+        sit_assinatura: !(r.corr_id > 0) ? "Sem Correção" : faltaCliente && faltaGp ? "Falta Assinatura Do Cliente e Da GP" : faltaCliente ? "Falta Assinatura Do Cliente" : faltaGp ? "Falta Assinatura Da GP" : "Assinaturas OK",
+        corr_status: r.corr_id > 0 ? (SITUACAO_CORRECAO[String(r.corr_status).trim()] ?? r.corr_status) : "",
+        acoes_pendentes: acoes.join(" / "),
+      };
+    },
+  },
+
+  /* Documentos ARKER: o filtro chega já convertido pela tela (mesmos campos da consulta), valores ausentes viram "sem filtro" */
+  arker01: {
+    titulo: "Documentos ARKER",
+    tituloEmail: "Documentos ARKER",
+    servico: "service/arkerService",
+    funcao: "getArkets",
+    parametros: (p) => ({
+      id: num(p.id),
+      valor_liquido: p.valor_liquido === undefined || p.valor_liquido === null || p.valor_liquido === "" ? -1 : Number(p.valor_liquido),
+      ...pick(p, [
+        "no_acao", "no_acordo", "no_grupo", "data_lancamento", "cod_fornecedor_execucao", "denominacao_fornecedor_execucao",
+        "cnpj_fornecedor_execucao", "denominacao_status_arker", "frm_pagto", "denominacao_bloqueio", "status_arquivos", "orderby",
+      ]),
+      /* na consulta do Arker "sem filtro" é 'F' (assinatura) e 'SEM FILTRO' (observação), não vazio */
+      status_assinatura: String(p.status_assinatura ?? "").trim() || "F",
+      obs_assinatura: String(p.obs_assinatura ?? "").trim() || "SEM FILTRO",
+      id_empresa: p.id_empresa,
+      pagina: p.pagina,
+      tamPagina: p.tamPagina,
+      contador: "N",
+      sharp: p.sharp,
+    }),
+    linha: textoSituacoes,
+  },
+
+  /* Documentos E-Mails Anexos (pst_anexo) */
+  pst_anexo01: {
+    titulo: "Documentos E-Mails Anexos",
+    tituloEmail: "Documentos E-Mails Anexos",
+    servico: "service/pst_anexoService",
+    funcao: "getPsts_Anexos",
+    linha: textoSituacoes,
+    parametros: (p) => ({
+      id: num(p.id),
+      id_email_pst: num(p.id_email_pst),
+      id_pafs_det: num(p.id_pafs_det),
+      ...pick(p, ["acordo", "nome_arquivo_pst", "assunto_email", "status_arquivos", "status_assinatura", "orderby"]),
+      id_empresa: p.id_empresa,
+      pagina: p.pagina,
+      tamPagina: p.tamPagina,
+      contador: "N",
+      sharp: p.sharp,
+    }),
+  },
+
   atividade_correcao01: {
-    titulo: "Atividades Dos Usuários - Correções",
+    titulo: "Atividades Dos Auditores (CORREÇÕES)",
+    tituloEmail: "Atividades Dos Auditores (CORREÇÕES)",
     amostra: { data_ini: "01/01/2020", data_fim: "31/12/2099" }, // período para o gerador de config enxergar linhas
     consulta: async (p) => {
       const data = require(path.join(RAIZ, "data", "atividadeAuditorData"));
@@ -147,6 +255,17 @@ const RELATORIOS = {
     linha: (r) => ({ ...r, data_hora: dataHoraCurta(r.data_hora), situacao: SITUACAO_CORRECAO[r.status] ?? r.status }),
   },
 };
+
+/* texto do assunto/corpo do e-mail do relatório (o que aparece no lugar de "CONTRATOS"); vazio = não definido */
+function tituloEmail(sigla) {
+  return (existe(sigla) && RELATORIOS[sigla].tituloEmail) || "";
+}
+
+/* sigla do relatório a partir do nome do arquivo gerado: <sigla>_<uuid>.xlsx */
+function siglaDoArquivo(nomeArquivo) {
+  const m = /^([a-z0-9_]+)_[0-9a-f-]{36}\.xlsx$/i.exec(path.basename(String(nomeArquivo ?? "")));
+  return m ? m[1] : "";
+}
 
 function existe(sigla) {
   return Object.prototype.hasOwnProperty.call(RELATORIOS, sigla);
@@ -185,4 +304,4 @@ function consultaDe(sigla) {
   };
 }
 
-module.exports = { RELATORIOS, COLUNAS_PROIBIDAS, RAIZ, existe, obter, consultaDe };
+module.exports = { RELATORIOS, COLUNAS_PROIBIDAS, RAIZ, existe, obter, consultaDe, tituloEmail, siglaDoArquivo };
